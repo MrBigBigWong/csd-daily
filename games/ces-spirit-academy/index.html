@@ -355,7 +355,15 @@ h2{color:#ff7eb9!important;text-shadow:0 1px 0 #fff,0 2px 8px rgba(255,120,180,.
 .battle-log{min-height:1.2em;margin:4px 0 0;font-size:.9rem;opacity:.98;color:#fff8e1;text-shadow:0 1px 3px rgba(0,0,0,.55);font-weight:800}
 .battle-caption,.battle-caption strong{color:#fff!important}
 .battle-caption .hit{color:#ffd54f!important}
+.battle-caption .hit.weak{color:#ffcc80!important}
 .battle-caption .miss{color:#ff8a80!important}
+.hp-box .el-line{min-height:1.35em;margin:0 0 4px}
+.hp-box .el-line .badge-el{font-size:.68rem;padding:1px 8px;line-height:1.35;color:#fff!important}
+.badge-el[hidden]{display:none!important}
+.battle-matchup{text-align:center;font-weight:800;font-size:.8rem;margin:2px 8px 6px;line-height:1.35;color:#fff;text-shadow:0 1px 3px #000}
+.battle-matchup.adv{color:#ffd54f}
+.battle-matchup.dis{color:#ffab91}
+.battle-matchup.ward{color:#b3e5fc}
 #battle-question-panel.panel,#screen-quiz .q-area.panel{flex:0 0 auto!important;max-height:none}
 #battle-question-panel{overflow:visible}
 #screen-quiz .q-area{overflow:visible}
@@ -530,14 +538,17 @@ h2{color:#ff7eb9!important;text-shadow:0 1px 0 #fff,0 2px 8px rgba(255,120,180,.
     <div class="hp-bars">
       <div class="hp-box">
         <div class="lab"><span id="battle-player-name">You</span><span id="battle-player-hp-t">HP</span></div>
+        <div class="el-line"><span class="badge-el" id="battle-player-el" hidden></span></div>
         <div class="hp-track"><div class="hp-fill player" id="battle-player-hp"></div></div>
       </div>
       <div class="hp-box">
         <div class="lab"><span id="battle-enemy-name">Foe</span><span id="battle-enemy-hp-t">HP</span></div>
+        <div class="el-line"><span class="badge-el" id="battle-enemy-el" hidden></span></div>
         <div class="hp-track"><div class="hp-fill enemy" id="battle-enemy-hp"></div></div>
       </div>
     </div>
     <div class="combo-meter" id="battle-combo">Combo ×0</div>
+    <p class="battle-matchup" id="battle-matchup"></p>
     <div class="attack-stage live" id="battle-attack-stage">
       <div class="attack-field">
         <div class="attacker-slot">
@@ -646,9 +657,11 @@ h2{color:#ff7eb9!important;text-shadow:0 1px 0 #fff,0 2px 8px rgba(255,120,180,.
         <li>Use daily <strong>Care</strong> (snack / cheer / train) and <strong>Train Move</strong> for practice FX.</li>
         <li>Open the <strong>Quest Map</strong>. Stages unlock in order across Chapter 1 (Module 2.1) and Chapter 2 (Module 2.2).</li>
         <li>In battle: pick a <strong>skill</strong>, then answer a CES question to cast. Correct = big hit + combo; wrong = miss and the foe may strike.</li>
+        <li><strong>Element matchup:</strong> each battle rolls the foe a random element (Gold, Wood, Water, Fire, or Earth). Gold overcomes Wood, Wood overcomes Earth, Earth overcomes Water, Water overcomes Fire, and Fire overcomes Gold. Your spell deals +10% if you overcome the foe, or −10% if the foe overcomes you. Same element, or no matchup, stays the same. The foe’s strike is the mirror: +10% if they overcome you, −10% if you overcome them.</li>
         <li>Win by reducing foe HP to 0. First clear of a stage grants XP; bosses give badges.</li>
         <li><strong>Daily Quest</strong> (once per HK day) boosts streak. <strong>Practice</strong> is a lighter non-HP quiz.</li>
-        <li>Get <strong>10 correct</strong> in a qualifying run to open a <strong>blind-box</strong> item (1.5× XP, Sure Cast, or Extra Care).</li>
+        <li>Get <strong>10 correct</strong> in a qualifying run to open a <strong>blind-box</strong> item (1.5× XP, Sure Cast, Extra Care, or Element Ward).</li>
+        <li><strong>Element Ward</strong> is a one-use shield. Activate it from your items before a fight. That battle ignores element advantage and disadvantage, and the Ward is used up when the battle starts.</li>
         <li>Max level <strong>100</strong>. Each Class + Student No. has its own save on this device.</li>
       </ul>
     </div>
@@ -709,9 +722,9 @@ const SPECIES = [
 
 
 const MOVES = {
-  gold:  { name:'Coin Barrage', hit:'It\'s super effective!', miss:'Blocked!', color:'#ffd54f' },
+  gold:  { name:'Coin Barrage', hit:'Sharp hit!', miss:'Blocked!', color:'#ffd54f' },
   wood:  { name:'Vine Lash',    hit:'Nice hit!', miss:'Missed…', color:'#81c784' },
-  water: { name:'Surf Pulse',   hit:'It\'s super effective!', miss:'Missed…', color:'#4fc3f7' },
+  water: { name:'Surf Pulse',   hit:'Clean hit!', miss:'Missed…', color:'#4fc3f7' },
   fire:  { name:'Ember Rush',   hit:'Critical spark!', miss:'Blocked!', color:'#ff8a65' },
   earth: { name:'Quake Fist',   hit:'Nice hit!', miss:'Missed…', color:'#a1887f' }
 };
@@ -738,8 +751,77 @@ const QUEST_STAGES = [
 const ITEM_DEFS = {
   xp15: { id:'xp15', name:'1.5× XP Charm', ico:'✨', desc:'Next XP gain ×1.5 (once)' },
   sure: { id:'sure', name:'Sure Cast Seal', ico:'🎯', desc:'Auto-correct one answer' },
-  carePlus: { id:'carePlus', name:'Extra Care Ticket', ico:'💖', desc:'Refresh one Care action' }
+  carePlus: { id:'carePlus', name:'Extra Care Ticket', ico:'💖', desc:'Refresh one Care action' },
+  ward: { id:'ward', name:'Element Ward', ico:'🛡️', desc:'Ignores element advantage and disadvantage for one battle' }
 };
+
+/* Equal shares with the other blind-box items. Not rarer, not guaranteed. */
+const BLIND_BOX_POOL = ['xp15','sure','carePlus','ward','xp15','sure','carePlus','ward'];
+
+const ELEMENT_IDS = ['gold','wood','water','fire','earth'];
+/** 五行相克: the key overcomes (克) the value. */
+const ELEMENT_OVERCOMES = {
+  gold: 'wood',
+  wood: 'earth',
+  earth: 'water',
+  water: 'fire',
+  fire: 'gold'
+};
+const ELEMENT_BONUS_PCT = 10;
+
+function elementLabel(id){
+  return (ELEMENTS[id] && ELEMENTS[id].label) || '';
+}
+
+/** 'advantage' | 'disadvantage' | 'neutral'. Missing or unknown elements are neutral. */
+function elementMatchup(attacker, defender){
+  const a = (attacker && ELEMENTS[attacker]) ? attacker : '';
+  const d = (defender && ELEMENTS[defender]) ? defender : '';
+  if(!a || !d) return 'neutral';
+  if(ELEMENT_OVERCOMES[a] === d) return 'advantage';
+  if(ELEMENT_OVERCOMES[d] === a) return 'disadvantage';
+  return 'neutral';
+}
+
+/** Ward forces neutral so both sides stay at ×1.00. */
+function outgoingElementKind(attacker, defender, wardOn){
+  if(wardOn) return 'neutral';
+  return elementMatchup(attacker, defender);
+}
+
+function applyElementEdge(amount, kind){
+  const n = Number(amount);
+  if(!isFinite(n)) return 0;
+  if(kind === 'advantage') return Math.floor(n * (100 + ELEMENT_BONUS_PCT) / 100);
+  if(kind === 'disadvantage') return Math.floor(n * (100 - ELEMENT_BONUS_PCT) / 100);
+  return Math.floor(n);
+}
+
+function elementEdgePhrase(kind){
+  if(kind === 'advantage') return 'Super effective! +10%';
+  if(kind === 'disadvantage') return 'Not very effective… −10%';
+  return '';
+}
+
+function rollFoeElement(){
+  return ELEMENT_IDS[Math.floor(Math.random() * ELEMENT_IDS.length)];
+}
+
+function paintElementBadge(el, elementId, who){
+  if(!el) return;
+  const def = ELEMENTS[elementId];
+  if(!def){
+    el.hidden = true;
+    el.textContent = '';
+    el.className = 'badge-el';
+    el.removeAttribute('aria-label');
+    return;
+  }
+  el.hidden = false;
+  el.textContent = def.label;
+  el.className = 'badge-el ' + def.id;
+  el.setAttribute('aria-label', (who || 'Element') + ': ' + def.label);
+}
 
 const FOE_ART = {
   shadeScout: 'art/foes/shadow_cub.webp',
@@ -758,10 +840,12 @@ let battle = null; // runtime battle session
 let pendingGacha = null;
 
 function ensureStateShape(st){
-  if(!st.inventory) st.inventory = { xp15:0, sure:0, carePlus:0 };
+  if(!st.inventory) st.inventory = { xp15:0, sure:0, carePlus:0, ward:0 };
+  if(typeof st.inventory.ward !== 'number') st.inventory.ward = 0;
   if(!st.questCleared) st.questCleared = {};
   if(typeof st.questUnlock !== 'number') st.questUnlock = 0; // index into QUEST_STAGES unlocked (0 = first)
   if(typeof st.xpBoostActive !== 'boolean') st.xpBoostActive = false;
+  if(typeof st.elementWardArmed !== 'boolean') st.elementWardArmed = false;
   if(typeof st.sureCastCharges !== 'number') st.sureCastCharges = 0;
   if(typeof st.lifetimeCorrect !== 'number') st.lifetimeCorrect = 0;
   return st;
@@ -866,6 +950,38 @@ function updateBattleHp(){
   document.getElementById('battle-player-hp-t').textContent = Math.max(0,Math.ceil(battle.playerHp)) + '/' + battle.playerMax;
   document.getElementById('battle-enemy-hp-t').textContent = Math.max(0,Math.ceil(battle.enemyHp)) + '/' + battle.enemyMax;
   document.getElementById('battle-combo').textContent = 'Combo ×' + battle.combo;
+  paintBattleMatchup();
+}
+
+function paintBattleMatchup(){
+  const line = document.getElementById('battle-matchup');
+  const playerEl = state.spirit && state.spirit.element;
+  paintElementBadge(document.getElementById('battle-player-el'), playerEl, 'Your element');
+  paintElementBadge(document.getElementById('battle-enemy-el'), battle && battle.foeElement, 'Foe element');
+  if(!line) return;
+  if(!battle){
+    line.textContent = '';
+    line.className = 'battle-matchup';
+    return;
+  }
+  if(battle.ward){
+    line.textContent = 'Element Ward on — element advantage is off this battle.';
+    line.className = 'battle-matchup ward';
+    return;
+  }
+  const foeEl = battle.foeElement;
+  const p = elementLabel(playerEl);
+  const f = elementLabel(foeEl);
+  const kind = elementMatchup(playerEl, foeEl);
+  line.className = 'battle-matchup' + (kind === 'advantage' ? ' adv' : kind === 'disadvantage' ? ' dis' : '');
+  if(!p || !f){
+    line.textContent = '';
+    return;
+  }
+  if(kind === 'advantage') line.textContent = p + ' overcomes ' + f + ' · your spells +10%';
+  else if(kind === 'disadvantage') line.textContent = f + ' overcomes ' + p + ' · your spells −10%';
+  else if(playerEl === foeEl) line.textContent = 'Same element · spell damage unchanged';
+  else line.textContent = 'No type edge · spell damage unchanged';
 }
 
 function showBattleSkills(){
@@ -904,6 +1020,12 @@ function startBattle(stageId, opts){
 
   const qCount = Math.max(stage.castsNeeded + 3, 8);
   const questions = pickQuestionsForModule(stage.module, qCount, stageId + (opts.daily?'-D':'-N'));
+  let ward = false;
+  if(state.elementWardArmed){
+    ward = true;
+    state.elementWardArmed = false;
+    save();
+  }
   battle = {
     stage,
     daily: !!opts.daily,
@@ -912,6 +1034,8 @@ function startBattle(stageId, opts){
     enemyMax: stage.enemyHp,
     enemyHp: stage.enemyHp,
     enemyAtk: stage.enemyAtk,
+    foeElement: rollFoeElement(),
+    ward: ward,
     combo: 0,
     correct: 0,
     asked: 0,
@@ -931,6 +1055,7 @@ function startBattle(stageId, opts){
   document.getElementById('battle-log').textContent = '';
   showScreen('screen-battle');
   showBattleSkills();
+  if(battle.ward) toast('Element Ward used — element advantage is off this battle.');
 }
 
 function chooseBattleSkill(skillId){
@@ -1053,19 +1178,31 @@ function resolveBattleAnswer(correct, _btn, markFn){
   const comboBonus = Math.min(12, battle.combo * 2);
   let dmg = correct ? (base + comboBonus + Math.floor(state.level/10)) : Math.max(2, Math.floor(base * 0.15));
   if(battle.stage.boss && correct) dmg = Math.floor(dmg * 1.05);
+  const playerEl = state.spirit && state.spirit.element;
+  const move = MOVES[playerEl] || {};
+  let kind = 'neutral';
+  if(correct){
+    kind = outgoingElementKind(playerEl, battle.foeElement, battle.ward);
+    dmg = applyElementEdge(dmg, kind);
+  }
+  const edgeNote = elementEdgePhrase(kind);
+  const hitLine = edgeNote || move.hit || 'Nice hit!';
+  const hitClass = kind === 'disadvantage' ? 'hit weak' : 'hit';
 
   // play FX then apply damage
   playMoveAnimation({
     host:'battle',
     correct: correct,
+    hitLine: hitLine,
+    hitClass: hitClass,
     onDone: () => {
       if(correct){
         battle.enemyHp -= dmg;
-        document.getElementById('battle-log').textContent = 'Hit for ' + dmg + '! Combo ×' + battle.combo;
-        document.getElementById('battle-main-caption').innerHTML = `<span class="hit">${(MOVES[state.spirit.element]||{}).hit||'Nice hit!'}</span>`;
+        document.getElementById('battle-log').textContent = 'Hit for ' + dmg + '! ' + (edgeNote ? edgeNote + ' · ' : '') + 'Combo ×' + battle.combo;
+        document.getElementById('battle-main-caption').innerHTML = `<span class="${hitClass}">${hitLine}</span>`;
       } else {
         document.getElementById('battle-log').textContent = 'Cast fizzled…';
-        document.getElementById('battle-main-caption').innerHTML = `<span class="miss">${(MOVES[state.spirit.element]||{}).miss||'Missed…'}</span>`;
+        document.getElementById('battle-main-caption').innerHTML = `<span class="miss">${move.miss||'Missed…'}</span>`;
       }
       updateBattleHp();
       const dummy = document.getElementById('battle-dummy');
@@ -1088,9 +1225,14 @@ function enemyBattleTurn(playerWasCorrect){
   let atk = battle.enemyAtk + (battle.stage.boss ? 2 : 0);
   if(playerWasCorrect) atk = Math.max(4, Math.floor(atk * 0.75));
   else atk = Math.floor(atk * 1.15);
+  const foeEl = battle.foeElement;
+  const playerEl = state.spirit && state.spirit.element;
+  const kind = outgoingElementKind(foeEl, playerEl, battle.ward);
+  atk = applyElementEdge(atk, kind);
   battle.playerHp -= atk;
   updateBattleHp();
-  document.getElementById('battle-log').textContent = battle.stage.foe + ' strikes for ' + atk + '!';
+  const note = elementEdgePhrase(kind);
+  document.getElementById('battle-log').textContent = battle.stage.foe + ' strikes for ' + atk + '!' + (note ? ' ' + note : '');
   const stage = document.getElementById('battle-attack-stage');
   if(stage){ stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
   setTimeout(() => {
@@ -1169,7 +1311,7 @@ function finishBattle(won){
 }
 
 function openBlindBox(){
-  const pool = ['xp15','sure','carePlus','carePlus','xp15','sure'];
+  const pool = BLIND_BOX_POOL;
   const pick = pool[Math.floor(Math.random()*pool.length)];
   ensureStateShape(state);
   state.inventory[pick] = (state.inventory[pick]||0) + 1;
@@ -1212,35 +1354,68 @@ function renderInventory(){
   const parts = [];
   Object.keys(ITEM_DEFS).forEach(id => {
     const n = state.inventory[id]||0;
-    if(n > 0) parts.push(`<span class="inv-chip">${ITEM_DEFS[id].ico} ${ITEM_DEFS[id].name} ×${n}</span>`);
+    if(n > 0) parts.push(`<span class="inv-chip" title="${ITEM_DEFS[id].desc}">${ITEM_DEFS[id].ico} ${ITEM_DEFS[id].name} ×${n}</span>`);
   });
   if(state.xpBoostActive) parts.push('<span class="inv-chip">✨ 1.5× ready</span>');
+  if(state.elementWardArmed) parts.push('<span class="inv-chip" title="Used up when your next battle starts">🛡️ Element Ward ready · next battle</span>');
   if((state.sureCastCharges||0) > 0) parts.push(`<span class="inv-chip">🎯 Sure Cast ×${state.sureCastCharges}</span>`);
   row.innerHTML = parts.length ? parts.join('') : '<span class="tiny">No items yet — get 10 correct in a run for a blind box.</span>';
 }
 
 function useInventoryMenu(){
   ensureStateShape(state);
-  const choices = [];
-  if((state.inventory.xp15||0) > 0 && !state.xpBoostActive) choices.push('Activate 1.5× XP Charm');
-  if((state.inventory.carePlus||0) > 0) choices.push('Use Extra Care Ticket (refresh one Care)');
-  if(!choices.length){ toast('No usable items (Sure Cast auto-applies in battle)'); return; }
-  const pick = prompt('Type 1 or 2:\n' + choices.map((c,i)=> (i+1)+') '+c).join('\n'));
-  if(pick === '1' && (state.inventory.xp15||0) > 0 && !state.xpBoostActive){
-    state.inventory.xp15 -= 1;
-    state.xpBoostActive = true;
-    save(); toast('1.5× XP Charm armed for next XP gain'); updateHome();
-  } else if((pick === '1' && choices[0].includes('Care')) || pick === '2'){
-    if((state.inventory.carePlus||0) <= 0){ toast('No Care Ticket'); return; }
-    const which = prompt('Refresh which Care? feed / cheer / train');
-    const k = (which||'').trim().toLowerCase();
-    if(!['feed','cheer','train'].includes(k)){ toast('Cancelled'); return; }
-    state.inventory.carePlus -= 1;
-    state.careUsed[k] = false;
-    save(); toast('Care refreshed: ' + k); updateHome();
-  } else {
-    toast('Cancelled');
+  const actions = [];
+  if((state.inventory.xp15||0) > 0 && !state.xpBoostActive){
+    actions.push({
+      label: 'Activate 1.5× XP Charm',
+      run(){
+        state.inventory.xp15 -= 1;
+        state.xpBoostActive = true;
+        save();
+        toast('1.5× XP Charm armed for next XP gain');
+        updateHome();
+      }
+    });
   }
+  if((state.inventory.carePlus||0) > 0){
+    actions.push({
+      label: 'Use Extra Care Ticket (refresh one Care)',
+      run(){ useCareTicket(); }
+    });
+  }
+  if((state.inventory.ward||0) > 0 && !state.elementWardArmed){
+    actions.push({
+      label: 'Activate Element Ward (ignore element advantage for one battle)',
+      run(){
+        state.inventory.ward -= 1;
+        state.elementWardArmed = true;
+        save();
+        toast('Element Ward ready — your next battle ignores element advantage.');
+        updateHome();
+      }
+    });
+  }
+  if(!actions.length){
+    if(state.elementWardArmed) toast('Element Ward is already ready for your next battle.');
+    else toast('No usable items (Sure Cast auto-applies in battle)');
+    return;
+  }
+  const pick = prompt('Type a number:\n' + actions.map((a,i)=> (i+1)+') '+a.label).join('\n'));
+  const idx = parseInt(pick, 10) - 1;
+  if(!actions[idx]){ toast('Cancelled'); return; }
+  actions[idx].run();
+}
+
+function useCareTicket(){
+  if((state.inventory.carePlus||0) <= 0){ toast('No Care Ticket'); return; }
+  const which = prompt('Refresh which Care? feed / cheer / train');
+  const k = (which||'').trim().toLowerCase();
+  if(!['feed','cheer','train'].includes(k)){ toast('Cancelled'); return; }
+  state.inventory.carePlus -= 1;
+  state.careUsed[k] = false;
+  save();
+  toast('Care refreshed: ' + k);
+  updateHome();
 }
 
 function startDailyQuest(){
@@ -1485,8 +1660,9 @@ function playMoveAnimation(opts){
       stage.classList.add('shake');
     }
     if(caption){
-      const hitLine = (correct === true) ? move.hit : 'Nice hit!';
-      caption.innerHTML = `<span class="hit">${hitLine}</span>`;
+      const hitLine = (correct === true) ? (opts.hitLine || move.hit) : 'Nice hit!';
+      const hitClass = (correct === true) ? (opts.hitClass || 'hit') : 'hit';
+      caption.innerHTML = `<span class="${hitClass}">${hitLine}</span>`;
     }
   }, tImpact);
 
@@ -1851,10 +2027,11 @@ function defaultState(){
     studentNo:null,
     displayName:null,
     pinHash:null,
-    inventory:{ xp15:0, sure:0, carePlus:0 },
+    inventory:{ xp15:0, sure:0, carePlus:0, ward:0 },
     questCleared:{},
     questUnlock:0,
     xpBoostActive:false,
+    elementWardArmed:false,
     sureCastCharges:0,
     lifetimeCorrect:0
   };
